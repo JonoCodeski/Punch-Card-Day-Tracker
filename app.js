@@ -30,7 +30,7 @@
    'doneCount','ofCount','statDone','statLeft','statOut','footyPct','footyLabel','quarters',
    'gridHeading','todayPunchBtn','grid','doneBanner','doneSub','noRoster','checkDate','calTitle',
    'cal','calPeople','peopleBar','fName','fStart','blocks','cycleSummary','presets','addBlock',
-   'removePerson','backdrop','crewListSettings','daySheet','daySheetTitle','dayVerdicts',
+   'removePerson','fShowCal','backdrop','crewListSettings','daySheet','daySheetTitle','dayVerdicts',
    'dayPunchWrap','dayPunchBtn','importFile','toast','confetti']
     .forEach(function (id) { el[id] = $(id); });
 
@@ -65,7 +65,8 @@
       name: name || ('Person ' + (state.people.length + 1)),
       start: toISO(today),
       blocks: [{ type: 'days', len: 14 }, { type: 'off', len: 14 }],
-      punches: {}
+      punches: {},
+      hideOnCal: false
     };
   }
 
@@ -87,7 +88,8 @@
       name: String(p.name || 'Me').slice(0, 24),
       start: parseISO(p.start) ? p.start : toISO(today),
       blocks: blocks,
-      punches: punches
+      punches: punches,
+      hideOnCal: !!p.hideOnCal
     };
   }
 
@@ -95,6 +97,9 @@
     for (var i = 0; i < state.people.length; i++) if (state.people[i].id === state.activeId) return state.people[i];
     return null;
   }
+  /* People whose roster shows on the calendar. Hidden ones keep everything —
+     roster, punches, Swing tab — they're just left off the month view. */
+  function onCalendar(p) { return !p.hideOnCal; }
   function colorOf(p) { return COLORS[Math.max(0, state.people.indexOf(p)) % COLORS.length]; }
 
   /* ==================== roster maths ==================== */
@@ -476,7 +481,8 @@
   /* ==================== render: calendar ==================== */
 
   function renderCalendar() {
-    var crew = state.people.filter(function (p) { return blockAt(p, today); });
+    var crew = state.people.filter(function (p) { return onCalendar(p) && blockAt(p, today); });
+    var hiddenCount = state.people.filter(function (p) { return !onCalendar(p); }).length;
     var multi = crew.length > 1;
     var first = new Date(viewYear, viewMonth, 1);
     var frag = document.createDocumentFragment();
@@ -521,11 +527,15 @@
     el.cal.innerHTML = '';
     el.cal.appendChild(frag);
 
-    el.calPeople.innerHTML = multi
+    var hiddenNote = hiddenCount
+      ? '<span class="hidden-note">' + (crew.length ? plural(hiddenCount, 'roster') + ' hidden' : 'Every roster is hidden') +
+        ' — show from the Roster tab</span>'
+      : '';
+    el.calPeople.innerHTML = (multi
       ? 'Rows top to bottom: ' + crew.map(function (p) {
           return '<span><i style="background:' + colorOf(p) + '"></i>' + esc(p.name) + '</span>';
         }).join('')
-      : '';
+      : '') + hiddenNote;
   }
 
   function openDaySheet(iso) {
@@ -536,6 +546,7 @@
 
     var frag = document.createDocumentFragment();
     state.people.forEach(function (p) {
+      if (!onCalendar(p)) return;
       var b = blockAt(p, d);
       if (!b) return;
       var row = document.createElement('div');
@@ -579,6 +590,7 @@
     el.fName.value = p.name;
     el.fStart.value = p.start;
     el.removePerson.hidden = state.people.length < 2;
+    el.fShowCal.checked = onCalendar(p);
 
     var frag = document.createDocumentFragment();
     p.blocks.forEach(function (b, i) {
@@ -644,9 +656,10 @@
     state.people.forEach(function (p) {
       var chip = document.createElement('button');
       chip.type = 'button';
-      chip.className = 'person-chip' + (p.id === state.activeId ? ' active' : '');
+      chip.className = 'person-chip' + (p.id === state.activeId ? ' active' : '') + (onCalendar(p) ? '' : ' off-cal');
       chip.dataset.person = p.id;
       chip.innerHTML = '<i style="background:' + colorOf(p) + '"></i>' + esc(p.name);
+      if (!onCalendar(p)) chip.title = p.name + ' is hidden from the calendar';
       frag.appendChild(chip);
     });
     el.peopleBar.innerHTML = '';
@@ -920,6 +933,15 @@
     cursorISO = null;
     save();
     render();
+  });
+
+  el.fShowCal.addEventListener('change', function () {
+    var p = active();
+    if (!p) return;
+    p.hideOnCal = !el.fShowCal.checked;
+    save();
+    render();
+    toast(p.hideOnCal ? p.name + ' hidden from the calendar' : p.name + ' back on the calendar');
   });
 
   el.addBlock.addEventListener('click', function () {
